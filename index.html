@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Org Chart Editor</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0d0f14;--surface:#161920;--surface2:#1e2230;--surface3:#252a3a;
+  --border:#3a4255;--text:#e8eaf0;--muted:#8892a4;--accent:#4f8ef7;
+  --danger:#f43f5e;--topbar:rgba(13,15,20,0.97);--shadow:rgba(0,0,0,.6);
+  --glow:rgba(79,142,247,.35);
+}
+html.light{
+  --bg:#f0f2f7;--surface:#fff;--surface2:#e4e8f0;--surface3:#d4dae8;
+  --border:#b0bcd0;--text:#1a202c;--muted:#64748b;--accent:#2563eb;
+  --danger:#dc2626;--topbar:rgba(240,242,247,0.97);--shadow:rgba(0,0,0,.13);
+  --glow:rgba(37,99,235,.25);
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden;transition:background .2s,color .2s;}
+
+/* ── TOOLBAR ── */
+#toolbar{position:fixed;top:0;left:0;right:0;z-index:300;height:46px;display:flex;align-items:center;gap:4px;padding:0 12px;background:var(--topbar);backdrop-filter:blur(14px);border-bottom:1px solid var(--border);}
+#toolbar h1{font-family:'Syne',sans-serif;font-size:13px;font-weight:800;letter-spacing:.06em;color:var(--accent);white-space:nowrap;margin-right:4px;}
+.sep{width:1px;height:20px;background:var(--border);margin:0 2px;flex-shrink:0;}
+.tb{display:flex;align-items:center;gap:3px;padding:4px 9px;border-radius:6px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:11.5px;font-family:'DM Sans',sans-serif;cursor:pointer;transition:all .12s;white-space:nowrap;user-select:none;flex-shrink:0;}
+.tb:hover{background:var(--accent);border-color:var(--accent);color:#fff;}
+.tb.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+.tb.red:hover{background:var(--danger);border-color:var(--danger);color:#fff;}
+.kb{font-size:9px;opacity:.45;font-family:'Syne',sans-serif;}
+#stats{font-size:10.5px;color:var(--muted);margin-left:auto;white-space:nowrap;padding-left:8px;}
+
+/* ── CANVAS ── */
+#wrap{position:fixed;top:46px;left:0;right:0;bottom:0;overflow:hidden;}
+#stage{position:absolute;transform-origin:0 0;}
+#esvg{position:absolute;top:0;left:0;width:1px;height:1px;overflow:visible;pointer-events:none;}
+
+/* ── NODE: PERSON / ROLE ── */
+.node{
+  position:absolute;min-width:200px;max-width:240px;
+  border-radius:10px;background:var(--surface);border:1.5px solid var(--border);
+  user-select:none;transition:box-shadow .12s,border-color .12s;
+}
+.node:hover{box-shadow:0 6px 28px var(--shadow);}
+.node.sel{border-color:var(--accent)!important;box-shadow:0 0 0 2.5px var(--accent),0 0 20px var(--glow);}
+.node.conn-src{border-color:#f472b6!important;box-shadow:0 0 0 2px #f472b6,0 0 18px rgba(244,114,182,.35);}
+.node.can-conn:hover{border-color:#f472b6!important;cursor:crosshair;}
+.nbar{height:3px;flex-shrink:0;}
+.nhead{padding:9px 12px 8px;cursor:grab;flex-shrink:0;}
+.nhead:active{cursor:grabbing;}
+.nname{font-size:11.5px;font-weight:700;line-height:1.3;font-family:'Syne',sans-serif;}
+.nsub{font-size:10px;color:var(--muted);margin-top:2px;line-height:1.3;}
+
+/* ── TEAM NODE: wider, has member grid ── */
+.node.team{max-width:780px;min-width:240px;width:auto;}
+
+/* Member grid inside team node */
+.mwrap{border-top:1px solid var(--border);padding:7px 10px 10px;}
+.mtogtog{display:flex;justify-content:space-between;align-items:center;padding:2px 2px 6px;cursor:pointer;font-size:9.5px;color:var(--muted);font-family:'Syne',sans-serif;letter-spacing:.05em;}
+.mtogtog:hover{color:var(--text);}
+.mgrid{display:flex;flex-direction:row;flex-wrap:wrap;gap:5px;}
+.mgrid.hide{display:none;}
+.mcard{
+  width:180px;min-height:58px;padding:6px 9px 6px 11px;
+  border-radius:7px;background:var(--surface2);border:1px solid var(--border);
+  border-left-width:3px;display:flex;flex-direction:column;justify-content:center;
+  transition:background .2s,border-color .2s;flex-shrink:0;overflow:hidden;
+}
+.mcid{font-size:9px;color:var(--muted);font-family:'Syne',sans-serif;letter-spacing:.05em;line-height:1;}
+.mcname{font-size:11px;font-weight:500;margin:2px 0 1px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.mctitle{font-size:9.5px;color:var(--muted);line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+/* ── RUBBER BAND ── */
+#rband{position:absolute;display:none;border:1.5px dashed var(--accent);background:rgba(79,142,247,.05);pointer-events:none;border-radius:3px;z-index:10;}
+
+/* ── CONTEXT MENU ── */
+#ctx{position:fixed;z-index:600;min-width:180px;display:none;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 36px var(--shadow);padding:5px 0;font-size:12.5px;}
+#ctx.on{display:block;}
+.ci{padding:7px 14px;cursor:pointer;display:flex;align-items:center;gap:8px;color:var(--text);transition:background .1s;}
+.ci:hover{background:var(--surface2);}
+.ci.red{color:var(--danger);}
+.ci .ico{width:16px;text-align:center;font-size:13px;}
+.csep{height:1px;background:var(--border);margin:4px 0;}
+.clabel{padding:4px 14px 2px;font-size:9.5px;color:var(--muted);font-family:'Syne',sans-serif;letter-spacing:.05em;}
+.cswatches{display:flex;gap:5px;padding:5px 14px 7px;flex-wrap:wrap;}
+.csw{width:18px;height:18px;border-radius:50%;cursor:pointer;border:2.5px solid transparent;transition:border-color .1s,transform .1s;}
+.csw:hover{border-color:#fff;transform:scale(1.15);}
+
+/* ── EDIT POPUP ── */
+#epop{position:fixed;z-index:500;background:var(--surface);border:1.5px solid var(--accent);border-radius:11px;padding:16px;box-shadow:0 10px 40px var(--shadow);display:none;width:360px;max-height:calc(100vh - 100px);overflow-y:auto;}
+#epop.on{display:block;}
+#epop .pl{font-size:9.5px;color:var(--muted);font-family:'Syne',sans-serif;letter-spacing:.05em;display:block;margin:10px 0 3px;}
+#epop .pl:first-of-type{margin-top:0;}
+#epop input,#epop textarea,#epop select{width:100%;padding:7px 10px;background:var(--surface2);border:1px solid var(--border);border-radius:7px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:12px;outline:none;resize:vertical;transition:border-color .15s;}
+#epop input:focus,#epop textarea:focus,#epop select:focus{border-color:var(--accent);}
+#epop textarea{min-height:110px;font-size:11px;line-height:1.7;}
+.pbtnrow{display:flex;gap:7px;margin-top:12px;justify-content:flex-end;}
+.pbtn{padding:5px 14px;border-radius:7px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:12px;cursor:pointer;font-family:'DM Sans',sans-serif;transition:all .12s;}
+.pbtn:hover{opacity:.8;}
+.pbtn.ok{background:var(--accent);border-color:var(--accent);color:#fff;}
+
+/* ── SAVE/LOAD MODAL ── */
+#savemodal{position:fixed;inset:0;z-index:700;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.55);backdrop-filter:blur(4px);}
+#savemodal.on{display:flex;}
+#savebox{background:var(--surface);border:1.5px solid var(--border);border-radius:14px;padding:22px;width:420px;max-height:80vh;display:flex;flex-direction:column;gap:12px;box-shadow:0 16px 60px var(--shadow);}
+#savebox h2{font-family:'Syne',sans-serif;font-size:14px;font-weight:800;color:var(--accent);}
+#savename{width:100%;padding:8px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:'DM Sans',sans-serif;font-size:13px;outline:none;}
+#savename:focus{border-color:var(--accent);}
+#savelist{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px;max-height:300px;}
+.slotrow{display:flex;align-items:center;gap:8px;padding:9px 12px;background:var(--surface2);border-radius:8px;border:1px solid var(--border);}
+.slotname{flex:1;font-size:12px;font-weight:600;}
+.slotdate{font-size:10px;color:var(--muted);}
+.slotico{padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:var(--surface3);color:var(--text);font-size:11px;cursor:pointer;transition:all .12s;}
+.slotico:hover{background:var(--accent);border-color:var(--accent);color:#fff;}
+.slotico.red:hover{background:var(--danger);border-color:var(--danger);}
+.empty-slots{text-align:center;color:var(--muted);font-size:12px;padding:20px;}
+
+/* ── HELP + ZOOM ── */
+#help{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:200;background:var(--topbar);border:1px solid var(--border);border-radius:20px;padding:5px 18px;font-size:11px;color:var(--muted);white-space:nowrap;backdrop-filter:blur(8px);pointer-events:none;}
+#zc{position:fixed;bottom:14px;right:14px;z-index:200;display:flex;flex-direction:column;gap:4px;}
+.zb{width:30px;height:30px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .12s;}
+.zb:hover{background:var(--accent);color:#fff;}
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <h1>⬡ ORG EDITOR</h1>
+  <div class="sep"></div>
+  <button class="tb active" id="btn-select" onclick="setTool('select')">↖ Select <span class="kb">V</span></button>
+  <button class="tb" id="btn-add-node" onclick="addPersonNode()">＋ Person <span class="kb">P</span></button>
+  <button class="tb" id="btn-add-team" onclick="addTeamNode()">＋ Team <span class="kb">T</span></button>
+  <button class="tb" id="btn-connect" onclick="setTool('connect')">⤳ Connect <span class="kb">C</span></button>
+  <div class="sep"></div>
+  <button class="tb" onclick="undoAct()">↩ Undo <span class="kb">⌘Z</span></button>
+  <button class="tb" onclick="redoAct()">↪ Redo <span class="kb">⌘Y</span></button>
+  <div class="sep"></div>
+  <button class="tb red" onclick="delSelected()">🗑 Delete <span class="kb">Del</span></button>
+  <div class="sep"></div>
+  <button class="tb" onclick="fitAll()">⊡ Fit <span class="kb">F</span></button>
+  <button class="tb" onclick="openSaveModal()">💾 Saves</button>
+  <button class="tb" onclick="exportJSON()">⬇ Export JSON</button>
+  <button class="tb" onclick="document.getElementById('impf').click()">⬆ Import JSON</button>
+  <input id="impf" type="file" accept=".json" style="display:none" onchange="importJSON(event)">
+  <div class="sep"></div>
+  <button class="tb" id="thbtn" onclick="toggleTheme()">🌙 Dark</button>
+  <span id="stats"></span>
+</div>
+
+<div id="wrap">
+  <div id="stage"><svg id="esvg"></svg></div>
+  <div id="rband"></div>
+</div>
+
+<!-- CONTEXT MENU -->
+<div id="ctx">
+  <div class="ci" onclick="ctxEdit()"><span class="ico">✏️</span> Edit</div>
+  <div class="ci" onclick="ctxDupe()"><span class="ico">⎘</span> Duplicate</div>
+  <div class="csep"></div>
+  <div class="clabel">COLOUR</div>
+  <div class="cswatches" id="cswatches"></div>
+  <div class="csep"></div>
+  <div class="ci" id="ctx-edge-toggle" onclick="ctxDashed()" style="display:none"><span class="ico">╌</span> Toggle dashed</div>
+  <div class="ci red" onclick="ctxDel()"><span class="ico">🗑</span> Delete</div>
+</div>
+
+<!-- EDIT POPUP -->
+<div id="epop">
+  <span class="pl">NAME</span>
+  <input id="ep-name" type="text" placeholder="Node name">
+  <span class="pl">SUBTITLE / ROLE</span>
+  <input id="ep-sub" type="text" placeholder="e.g. Project Manager">
+  <div id="ep-members-section">
+    <span class="pl">MEMBERS <span style="color:var(--muted);font-weight:400">(one per line: ID · Name · Role)</span></span>
+    <textarea id="ep-body" placeholder="001 · Alice Smith · Senior Engineer&#10;002 · Bob Jones · Engineer"></textarea>
+  </div>
+  <div class="pbtnrow">
+    <button class="pbtn" onclick="closeEdit()">Cancel</button>
+    <button class="pbtn ok" onclick="saveEdit()">Save ↵</button>
+  </div>
+</div>
+
+<!-- SAVE / LOAD MODAL -->
+<div id="savemodal">
+  <div id="savebox">
+    <h2>💾 Saved Configurations</h2>
+    <div style="display:flex;gap:8px">
+      <input id="savename" type="text" placeholder="Save name (e.g. v1, draft, final)…">
+      <button class="pbtn ok" onclick="saveSlot()" style="white-space:nowrap">Save current</button>
+    </div>
+    <div id="savelist"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button class="pbtn" onclick="closeSaveModal()">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="help">Select & drag · Double-click to edit · Right-click for options · Scroll to zoom · Space+drag to pan</div>
+<div id="zc">
+  <div class="zb" onclick="zoom(1.2)">＋</div>
+  <div class="zb" onclick="zoom(0.83)">－</div>
+</div>
+
+<script>
+// ════════════════════ PALETTE ════════════════════
+const PAL=['#60a5fa','#a78bfa','#34d399','#fb923c','#22d3ee','#fbbf24',
+           '#f472b6','#94a3b8','#818cf8','#4ade80','#38bdf8','#10b981',
+           '#f43f5e','#fd8a4b','#e879f9','#2dd4bf'];
+
+// ════════════════════ GENERIC TEMPLATE DATA ════════════════════
+// Replace with your real org structure. Members format: "ID · Name · Role"
+const DEFAULT = {
+nodes:[
+  {id:'n1', x:800,  y:30,  type:'person', name:'HEAD OF DEPARTMENT', sub:'Executive',              color:'#60a5fa', body:''},
+  {id:'n2', x:100,  y:190, type:'person', name:'MANAGER A',           sub:'Project Manager',       color:'#a78bfa', body:''},
+  {id:'n3', x:700,  y:190, type:'person', name:'MANAGER B',           sub:'Program Manager',       color:'#a78bfa', body:''},
+  {id:'n4', x:1200, y:190, type:'person', name:'MANAGER C',           sub:'Technical Manager',     color:'#a78bfa', body:''},
+  {id:'n5', x:1500, y:190, type:'person', name:'MANAGER D',           sub:'Account Manager',       color:'#a78bfa', body:''},
+  {id:'n6', x:100,  y:360, type:'person', name:'TEAM LEAD A',         sub:'Operations Lead',       color:'#4ade80', body:''},
+  {id:'n7', x:20,   y:530, type:'team',   name:'TEAM A1',             sub:'Support',               color:'#fbbf24', body:'001 · Member Name · Role\n002 · Member Name · Role\n003 · Member Name · Role\n004 · Member Name · Role'},
+  {id:'n8', x:270,  y:530, type:'team',   name:'TEAM A2',             sub:'Field Operations',      color:'#4ade80', body:'005 · Member Name · Role\n006 · Member Name · Role\n007 · Member Name · Role\n008 · Member Name · Role\n009 · Member Name · Role'},
+  {id:'n9', x:20,   y:760, type:'team',   name:'TEAM A2-1',           sub:'Sub-team',              color:'#38bdf8', body:'010 · Member Name · Role\n011 · Member Name · Role\n012 · Member Name · Role'},
+  {id:'n10',x:260,  y:760, type:'team',   name:'TEAM A2-2',           sub:'Sub-team',              color:'#10b981', body:'013 · Member Name · Role\n014 · Member Name · Role\n015 · Member Name · Role\n016 · Member Name · Role'},
+  {id:'n11',x:500,  y:760, type:'team',   name:'TEAM A2-3',           sub:'Sub-team',              color:'#f43f5e', body:'017 · Member Name · Role\n018 · Member Name · Role\n019 · Member Name · Role'},
+  {id:'n12',x:560,  y:360, type:'team',   name:'TECHNICAL TEAM · NETWORKS', sub:'Lead: Team Lead B', color:'#34d399', body:'020 · Member Name · Senior Network Engineer\n021 · Member Name · Senior Network Engineer\n022 · Member Name · Systems Engineer\n023 · Member Name · Network Engineer\n024 · Member Name · Network Engineer\n025 · Member Name · Network Security Engineer\n026 · Member Name · Network Engineer'},
+  {id:'n13',x:820,  y:360, type:'team',   name:'TECHNICAL TEAM · SYSTEMS', sub:'Lead: Team Lead C', color:'#22d3ee', body:'027 · Member Name · Senior Database Engineer\n028 · Member Name · Senior DBA\n029 · Member Name · Cyber Security Engineer\n030 · Member Name · DC Support Engineer\n031 · Member Name · Solutions Architect'},
+  {id:'n14',x:1050, y:360, type:'team',   name:'TECHNICAL TEAM · ELV',    sub:'',                  color:'#fb923c', body:'032 · Member Name · Senior Engineer\n033 · Member Name · ELV Technician\n034 · Member Name · ELV-IT Engineer\n035 · Member Name · Senior CCTV Technician\n036 · Member Name · ELV Engineer\n037 · Member Name · Project Engineer'},
+  {id:'n15',x:1210, y:360, type:'team',   name:'TECHNICAL TEAM · UTILITIES',sub:'Lead: PM',         color:'#fbbf24', body:'038 · Member Name · Construction Manager\n039 · Member Name · Project Engineer\n040 · Member Name · Senior ITS Engineer\n041 · Member Name · Civil Engineer\n042 · Member Name · Electrical Engineer'},
+  {id:'n16',x:1100, y:560, type:'team',   name:'CSS TECHNICIANS',          sub:'Reports to: ELV & Utilities', color:'#f472b6', body:'043 · Member Name · Lead Team Supervisor\n044 · Member Name · Senior Technician\n045 · Member Name · Technician\n046 · Member Name · Technician\n047 · Member Name · Senior Technician\n048 · Member Name · Senior Technician\n049 · Member Name · Technician\n050 · Member Name · CCTV Technician\n051 · Member Name · AC Technician\n052 · Member Name · Senior Technician\n053 · Member Name · Electrical Technician\n054 · Member Name · Site Supervisor\n055 · Member Name · Technician\n056 · Member Name · Electrician'},
+  {id:'n17',x:1200, y:190, type:'team',   name:'ESTIMATION TEAM',          sub:'',                  color:'#818cf8', body:'057 · Member Name · Solution Consultant – ICT\n058 · Member Name · Solution Consultant – ELV\n059 · Member Name · Solution Consultant\n060 · Member Name · Asso. Solution Consultant\n061 · Member Name · Solution Consultant – ELV\n062 · Member Name · Engineer\n063 · Member Name · Solution Consultant – ELV'},
+  {id:'n18',x:950,  y:190, type:'team',   name:'BACK OFFICE',              sub:'Reports to: Mgr A · B · C', color:'#94a3b8', body:'064 · Member Name · Senior Quantity Surveyor\n065 · Member Name · Senior QA/QC Engineer\n066 · Member Name · Draftsman\n067 · Member Name · Document Controller\n068 · Member Name · QA/QC Engineer\n069 · Member Name · Draftsman\n070 · Member Name · Coordinator\n071 · Member Name · Quantity Surveyor\n072 · Member Name · Draftsman'},
+],
+edges:[
+  {id:'e1', from:'n1',to:'n2', dashed:false},
+  {id:'e2', from:'n1',to:'n3', dashed:false},
+  {id:'e3', from:'n1',to:'n4', dashed:false},
+  {id:'e4', from:'n1',to:'n5', dashed:false},
+  {id:'e5', from:'n2',to:'n6', dashed:false},
+  {id:'e6', from:'n6',to:'n7', dashed:false},
+  {id:'e7', from:'n6',to:'n8', dashed:false},
+  {id:'e8', from:'n8',to:'n9', dashed:false},
+  {id:'e9', from:'n8',to:'n10',dashed:false},
+  {id:'e10',from:'n8',to:'n11',dashed:false},
+  {id:'e11',from:'n3',to:'n12',dashed:false},
+  {id:'e12',from:'n3',to:'n13',dashed:false},
+  {id:'e13',from:'n3',to:'n14',dashed:false},
+  {id:'e14',from:'n3',to:'n15',dashed:false},
+  {id:'e15',from:'n14',to:'n16',dashed:false},
+  {id:'e16',from:'n15',to:'n16',dashed:false},
+  {id:'e17',from:'n4',to:'n17',dashed:false},
+  {id:'e18',from:'n2',to:'n18',dashed:true},
+  {id:'e19',from:'n3',to:'n18',dashed:true},
+  {id:'e20',from:'n4',to:'n18',dashed:true},
+]};
+
+// ════════════════════ STATE ════════════════════
+let nodes=[], edges=[];
+let sc=0.5, tx=60, ty=60;
+let tool='select';
+let sel=new Set(), selE=new Set();
+let conn=null, mpos={x:0,y:0};
+let undoStk=[], redoStk=[];
+let clip=[];
+let ctxId=null, editId=null;
+let bodyVis={};
+let dragId=null, dragSt=null, origPos={}, dragMoved=false;
+let panning=false, panSx=0,panSy=0,panTx=0,panTy=0, spaceDown=false;
+let rb=null;
+
+// ════════════════════ UNDO ════════════════════
+function snap(){ return JSON.stringify({nodes:nodes.map(n=>({...n})),edges:edges.map(e=>({...e}))}); }
+function pushU(){ undoStk.push(snap()); if(undoStk.length>80)undoStk.shift(); redoStk=[]; }
+function undoAct(){ if(!undoStk.length)return; redoStk.push(snap()); load(JSON.parse(undoStk.pop())); }
+function redoAct(){ if(!redoStk.length)return; undoStk.push(snap()); load(JSON.parse(redoStk.pop())); }
+function load(d){ nodes=d.nodes; edges=d.edges; sel.clear(); selE.clear(); render(); }
+
+// ════════════════════ HELPERS ════════════════════
+const stage=document.getElementById('stage'), esvg=document.getElementById('esvg'), wrap=document.getElementById('wrap');
+function nById(id){ return nodes.find(n=>n.id===id); }
+function eById(id){ return edges.find(e=>e.id===id); }
+function uid(){ return 'x'+Date.now().toString(36)+Math.random().toString(36).slice(2,5); }
+function applyT(){ stage.style.transform=`translate(${tx}px,${ty}px) scale(${sc})`; }
+function s2w(sx,sy){ return {x:(sx-tx)/sc, y:(sy-46-ty)/sc}; }
+function nCenter(n){ const el=stage.querySelector(`.node[data-id="${n.id}"]`); if(!el)return{x:n.x+120,y:n.y+30}; return{x:n.x+el.offsetWidth/2, y:n.y+el.offsetHeight/2}; }
+function esc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+// Parse "ID · Name · Role" per line
+function parseMembers(body){
+  return (body||'').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{
+    const parts=l.split('·').map(s=>s.trim());
+    return {id:parts[0]||'', name:parts[1]||parts[0]||'', title:parts[2]||''};
+  });
+}
+
+// ════════════════════ RENDER EDGES ════════════════════
+function rEdges(){
+  esvg.innerHTML='';
+  const defs=ns('defs');
+  ['n','d','s'].forEach(t=>{
+    const m=ns('marker');
+    m.setAttribute('id','arr-'+t); m.setAttribute('markerWidth','9'); m.setAttribute('markerHeight','9');
+    m.setAttribute('refX','8'); m.setAttribute('refY','4.5'); m.setAttribute('orient','auto');
+    const p=ns('path'); p.setAttribute('d','M1,1 L8,4.5 L1,8 Z');
+    p.setAttribute('fill',t==='s'?'#4f8ef7':t==='d'?'#50637a':'#4a5568');
+    m.appendChild(p); defs.appendChild(m);
+  });
+  esvg.appendChild(defs);
+
+  edges.forEach(e=>{
+    const a=nById(e.from), b=nById(e.to); if(!a||!b)return;
+    const ac=nCenter(a), bc=nCenter(b);
+    const isSel=selE.has(e.id);
+    const dy=bc.y-ac.y, bx=bc.x, ax=ac.x;
+    const p=ns('path');
+    p.setAttribute('d',`M${ax},${ac.y} C${ax},${ac.y+dy*0.55},${bx},${bc.y-dy*0.55},${bx},${bc.y}`);
+    p.setAttribute('stroke',isSel?'#4f8ef7':e.dashed?'#506080':'#4a5568');
+    p.setAttribute('stroke-width',isSel?'3':'2');
+    p.setAttribute('stroke-dasharray',e.dashed?'7,4':'none');
+    p.setAttribute('fill','none'); p.setAttribute('opacity',isSel?'1':'0.8');
+    p.setAttribute('marker-end',`url(#arr-${isSel?'s':e.dashed?'d':'n'})`);
+    p.setAttribute('stroke-linecap','round');
+    p.style.cursor='pointer'; p.style.pointerEvents='stroke';
+    p.dataset.eid=e.id;
+    p.addEventListener('click',ev=>{ev.stopPropagation();sel.clear();selE.clear();selE.add(e.id);rEdges();updCls();updStats();});
+    p.addEventListener('contextmenu',ev=>{ev.preventDefault();ev.stopPropagation();selE.clear();selE.add(e.id);openCtxEdge(ev);});
+    esvg.appendChild(p);
+  });
+
+  if(conn){
+    const a=nById(conn.fromId); if(a){
+      const ac=nCenter(a), g=ns('line');
+      g.setAttribute('x1',ac.x);g.setAttribute('y1',ac.y);g.setAttribute('x2',mpos.x);g.setAttribute('y2',mpos.y);
+      g.setAttribute('stroke','#f472b6');g.setAttribute('stroke-width','2');g.setAttribute('stroke-dasharray','7,3');g.setAttribute('opacity','0.85');
+      esvg.appendChild(g);
+    }
+  }
+}
+function ns(t){ return document.createElementNS('http://www.w3.org/2000/svg',t); }
+
+// ════════════════════ RENDER NODES ════════════════════
+function rNodes(){
+  stage.querySelectorAll('.node').forEach(e=>e.remove());
+  nodes.forEach(n=>{
+    const d=document.createElement('div');
+    const isTeam=n.type==='team';
+    const isSel=sel.has(n.id);
+    const isConnSrc=conn&&conn.fromId===n.id;
+    const canConn=!!(conn&&conn.fromId!==n.id);
+    d.className=`node${isTeam?' team':''}${isSel?' sel':''}${isConnSrc?' conn-src':''}${canConn?' can-conn':''}`;
+    d.dataset.id=n.id;
+    d.style.left=n.x+'px'; d.style.top=n.y+'px';
+    d.style.borderColor=n.color;
+
+    // Header
+    const bar=document.createElement('div'); bar.className='nbar'; bar.style.background=n.color;
+    const head=document.createElement('div'); head.className='nhead';
+    head.innerHTML=`<div class="nname" style="color:${n.color}">${esc(n.name||'(unnamed)')}</div>${n.sub?`<div class="nsub">${esc(n.sub)}</div>`:''}`;
+    d.appendChild(bar); d.appendChild(head);
+
+    // Team: member cards
+    if(isTeam&&n.body&&n.body.trim()){
+      const members=parseMembers(n.body);
+      const mwrap=document.createElement('div'); mwrap.className='mwrap';
+      const tog=document.createElement('div'); tog.className='mtogtog';
+      const bOpen=bodyVis[n.id]!==false; // default open
+      tog.innerHTML=`<span>MEMBERS (${members.length})</span><span>${bOpen?'▲':'▼'}</span>`;
+      tog.addEventListener('click',ev=>{ev.stopPropagation();bodyVis[n.id]=!(bodyVis[n.id]!==false);rNodes();rEdges();});
+      const grid=document.createElement('div'); grid.className='mgrid'+(bOpen?'':' hide');
+      members.forEach(m=>{
+        const c=document.createElement('div'); c.className='mcard';
+        c.style.borderLeftColor=n.color;
+        c.style.borderColor=n.color+'33';
+        c.innerHTML=`${m.id?`<div class="mcid">${esc(m.id)}</div>`:''}
+<div class="mcname">${esc(m.name)}</div>
+${m.title?`<div class="mctitle">${esc(m.title)}</div>`:''}`;
+        grid.appendChild(c);
+      });
+      mwrap.appendChild(tog); mwrap.appendChild(grid); d.appendChild(mwrap);
+    }
+
+    head.addEventListener('mousedown',ev=>onNMD(ev,n.id));
+    d.addEventListener('dblclick',ev=>{ev.stopPropagation();openEdit(n.id);});
+    d.addEventListener('contextmenu',ev=>{ev.preventDefault();openCtxNode(ev,n.id);});
+    d.addEventListener('click',ev=>{
+      if(tool==='connect'){
+        ev.stopPropagation();
+        if(!conn){conn={fromId:n.id};updCls();rEdges();setHelp('Click target node · ESC to cancel');}
+        else if(conn.fromId!==n.id){
+          pushU(); edges.push({id:uid(),from:conn.fromId,to:n.id,dashed:false});
+          conn=null; render(); setHelp(HELPS.connect);
+        }
+      }
+    });
+    stage.appendChild(d);
+  });
+}
+
+function updCls(){
+  stage.querySelectorAll('.node').forEach(el=>{
+    const id=el.dataset.id;
+    el.classList.toggle('sel',sel.has(id));
+    el.classList.toggle('conn-src',!!(conn&&conn.fromId===id));
+    el.classList.toggle('can-conn',!!(conn&&conn.fromId!==id));
+  });
+}
+function render(){ rNodes(); rEdges(); updStats(); applyT(); }
+function updStats(){ document.getElementById('stats').textContent=`${nodes.length} nodes · ${edges.length} edges${sel.size?` · ${sel.size} sel`:''}`; }
+
+// ════════════════════ TOOLS ════════════════════
+const HELPS={
+  select:'Drag to move · Double-click to edit · Right-click for options · Shift+click: multi-select · Scroll: zoom · Space+drag: pan',
+  connect:'Click source node, then click target node · ESC to cancel',
+};
+function setTool(t){
+  tool=t; conn=null;
+  ['select','connect'].forEach(x=>{ const b=document.getElementById('btn-'+x); if(b) b.classList.toggle('active',x===t); });
+  wrap.style.cursor=t==='connect'?'cell':'';
+  setHelp(HELPS[t]||HELPS.select); updCls(); rEdges();
+}
+function setHelp(m){ document.getElementById('help').textContent=m; }
+
+function addPersonNode(){
+  setTool('select');
+  const p=s2w(window.innerWidth/2, window.innerHeight/2+46);
+  pushU(); const id=uid();
+  nodes.push({id,x:p.x-110,y:p.y-30,type:'person',name:'NEW PERSON',sub:'Role',color:'#a78bfa',body:''});
+  sel.clear(); sel.add(id); render(); openEdit(id);
+}
+function addTeamNode(){
+  setTool('select');
+  const p=s2w(window.innerWidth/2, window.innerHeight/2+46);
+  pushU(); const id=uid();
+  nodes.push({id,x:p.x-200,y:p.y-40,type:'team',name:'NEW TEAM',sub:'Department',color:'#34d399',body:'001 · Member Name · Role'});
+  sel.clear(); sel.add(id); render(); openEdit(id);
+}
+
+// ════════════════════ NODE DRAG ════════════════════
+function onNMD(ev,id){
+  if(tool==='connect')return;
+  ev.stopPropagation();
+  if(!sel.has(id)){if(!ev.shiftKey)sel.clear();sel.add(id);selE.clear();updCls();updStats();}
+  dragId=id; dragMoved=false;
+  dragSt=s2w(ev.clientX,ev.clientY); origPos={};
+  sel.forEach(nid=>{const n=nById(nid);if(n)origPos[nid]={x:n.x,y:n.y};});
+}
+
+// ════════════════════ PAN + MOUSE ════════════════════
+wrap.addEventListener('mousedown',ev=>{
+  if(ev.button===1||(ev.button===0&&spaceDown)){
+    panning=true;panSx=ev.clientX;panSy=ev.clientY;panTx=tx;panTy=ty;
+    wrap.style.cursor='grabbing';ev.preventDefault();return;
+  }
+  if(ev.button!==0)return;
+  if(tool==='select'){
+    const hit=ev.target.closest('.node');
+    if(!hit){
+      if(!ev.shiftKey){sel.clear();selE.clear();}
+      const p=s2w(ev.clientX,ev.clientY);
+      rb={sx:p.x,sy:p.y,ex:p.x,ey:p.y};
+      updCls();rEdges();
+    }
+  }
+});
+document.addEventListener('mousemove',ev=>{
+  if(panning){tx=panTx+(ev.clientX-panSx);ty=panTy+(ev.clientY-panSy);applyT();rEdges();return;}
+  mpos=s2w(ev.clientX,ev.clientY);
+  if(conn)rEdges();
+  if(dragId&&dragSt){
+    const cur=s2w(ev.clientX,ev.clientY);
+    const dx=cur.x-dragSt.x,dy=cur.y-dragSt.y;
+    if(Math.abs(dx)>2||Math.abs(dy)>2)dragMoved=true;
+    if(dragMoved){
+      sel.forEach(nid=>{
+        const o=origPos[nid],n=nById(nid);
+        if(o&&n){n.x=Math.round(o.x+dx);n.y=Math.round(o.y+dy);
+          const el=stage.querySelector(`.node[data-id="${nid}"]`);
+          if(el){el.style.left=n.x+'px';el.style.top=n.y+'px';}
+        }
+      });
+      rEdges();
+    }
+    return;
+  }
+  if(rb){
+    rb.ex=mpos.x;rb.ey=mpos.y;
+    const band=document.getElementById('rband');
+    const minX=Math.min(rb.sx,rb.ex)*sc+tx,minY=Math.min(rb.sy,rb.ey)*sc+ty;
+    const W=Math.abs(rb.ex-rb.sx)*sc,H=Math.abs(rb.ey-rb.sy)*sc;
+    band.style.cssText=`position:absolute;display:block;left:${minX}px;top:${minY}px;width:${W}px;height:${H}px;border:1.5px dashed var(--accent);background:rgba(79,142,247,.05);pointer-events:none;border-radius:3px;z-index:10;`;
+    const rMinX=Math.min(rb.sx,rb.ex),rMaxX=Math.max(rb.sx,rb.ex);
+    const rMinY=Math.min(rb.sy,rb.ey),rMaxY=Math.max(rb.sy,rb.ey);
+    sel.clear();
+    nodes.forEach(n=>{if(n.x+100>=rMinX&&n.x+100<=rMaxX&&n.y+30>=rMinY&&n.y+30<=rMaxY)sel.add(n.id);});
+    updCls();updStats();
+  }
+});
+document.addEventListener('mouseup',ev=>{
+  if(panning){panning=false;wrap.style.cursor=spaceDown?'grab':'';return;}
+  if(dragId&&dragMoved)pushU();
+  dragId=null;dragSt=null;dragMoved=false;origPos={};
+  if(rb){rb=null;document.getElementById('rband').style.display='none';}
+});
+wrap.addEventListener('wheel',ev=>{
+  ev.preventDefault();
+  const d=ev.deltaY>0?.9:1.1,r=wrap.getBoundingClientRect();
+  const ox=ev.clientX-r.left,oy=ev.clientY-r.top;
+  tx=ox-(ox-tx)*d;ty=oy-(oy-ty)*d;
+  sc=Math.max(0.07,Math.min(3.5,sc*d));applyT();rEdges();
+},{passive:false});
+
+let lTd=null;
+wrap.addEventListener('touchstart',ev=>{if(ev.touches.length===1){panning=true;panSx=ev.touches[0].clientX;panSy=ev.touches[0].clientY;panTx=tx;panTy=ty;}if(ev.touches.length===2)lTd=null;},{passive:true});
+wrap.addEventListener('touchmove',ev=>{
+  ev.preventDefault();
+  if(ev.touches.length===1&&panning){tx=panTx+(ev.touches[0].clientX-panSx);ty=panTy+(ev.touches[0].clientY-panSy);applyT();rEdges();}
+  if(ev.touches.length===2){const d=Math.hypot(ev.touches[0].clientX-ev.touches[1].clientX,ev.touches[0].clientY-ev.touches[1].clientY);if(lTd){sc=Math.max(0.07,Math.min(3.5,sc*d/lTd));applyT();rEdges();}lTd=d;}
+},{passive:false});
+wrap.addEventListener('touchend',()=>{panning=false;lTd=null;});
+
+stage.addEventListener('click',ev=>{
+  if(ev.target===stage||ev.target===esvg){
+    if(tool==='connect'&&conn){conn=null;updCls();rEdges();setHelp(HELPS.connect);return;}
+    sel.clear();selE.clear();updCls();updStats();rEdges();
+  }
+});
+
+// ════════════════════ KEYBOARD ════════════════════
+document.addEventListener('keydown',ev=>{
+  const tag=ev.target.tagName;
+  if(tag==='INPUT'||tag==='TEXTAREA')return;
+  if(ev.code==='Space'){spaceDown=true;if(!panning)wrap.style.cursor='grab';ev.preventDefault();return;}
+  if(ev.key==='Escape'){conn=null;closeCtx();closeEdit();closeSaveModal();setTool('select');return;}
+  if(!ev.ctrlKey&&!ev.metaKey){
+    if(ev.key==='v'||ev.key==='V')setTool('select');
+    if(ev.key==='p'||ev.key==='P')addPersonNode();
+    if(ev.key==='t'||ev.key==='T')addTeamNode();
+    if(ev.key==='c'||ev.key==='C')setTool('connect');
+    if(ev.key==='f'||ev.key==='F')fitAll();
+  }
+  if(ev.key==='Delete'||ev.key==='Backspace')delSelected();
+  if((ev.ctrlKey||ev.metaKey)&&ev.key==='z'){ev.preventDefault();undoAct();}
+  if((ev.ctrlKey||ev.metaKey)&&(ev.key==='y'||(ev.key==='z'&&ev.shiftKey))){ev.preventDefault();redoAct();}
+  if((ev.ctrlKey||ev.metaKey)&&ev.key==='c'&&!ev.shiftKey)copyNodes();
+  if((ev.ctrlKey||ev.metaKey)&&ev.key==='v')pasteNodes();
+  if((ev.ctrlKey||ev.metaKey)&&ev.key==='a'){ev.preventDefault();nodes.forEach(n=>sel.add(n.id));updCls();updStats();}
+  if((ev.ctrlKey||ev.metaKey)&&ev.key==='d'){ev.preventDefault();dupeSelected();}
+  if((ev.ctrlKey||ev.metaKey)&&ev.key==='s'){ev.preventDefault();quickSave();}
+});
+document.addEventListener('keyup',ev=>{if(ev.code==='Space'){spaceDown=false;if(!panning)wrap.style.cursor='';}});
+
+// ════════════════════ ACTIONS ════════════════════
+function delSelected(){
+  if(!sel.size&&!selE.size)return; pushU();
+  if(sel.size){const ids=new Set(sel);nodes=nodes.filter(n=>!ids.has(n.id));edges=edges.filter(e=>!ids.has(e.from)&&!ids.has(e.to));sel.clear();}
+  if(selE.size){const ids=new Set(selE);edges=edges.filter(e=>!ids.has(e.id));selE.clear();}
+  render();
+}
+function copyNodes(){ clip=nodes.filter(n=>sel.has(n.id)).map(n=>({...n})); }
+function pasteNodes(){
+  if(!clip.length)return; pushU(); sel.clear();
+  const idMap={};
+  clip.forEach(n=>{const id=uid();idMap[n.id]=id;nodes.push({...n,id,x:n.x+36,y:n.y+36});sel.add(id);});
+  render();
+}
+function dupeSelected(){ copyNodes(); pasteNodes(); }
+
+// ════════════════════ CONTEXT MENU ════════════════════
+function buildSwatches(){
+  const c=document.getElementById('cswatches'); c.innerHTML='';
+  PAL.forEach(col=>{const s=document.createElement('div');s.className='csw';s.style.background=col;s.onclick=()=>ctxColor(col);c.appendChild(s);});
+}
+function openCtxNode(ev,id){
+  ctxId=id; if(!sel.has(id)){sel.clear();sel.add(id);updCls();updStats();}
+  document.getElementById('ctx-edge-toggle').style.display='none'; buildSwatches(); showCtx(ev.clientX,ev.clientY);
+}
+function openCtxEdge(ev){
+  document.getElementById('ctx-edge-toggle').style.display='flex'; buildSwatches(); showCtx(ev.clientX,ev.clientY);
+}
+function showCtx(mx,my){
+  const m=document.getElementById('ctx'); m.classList.add('on');
+  if(mx+190>window.innerWidth)mx=window.innerWidth-195;
+  if(my+320>window.innerHeight)my=window.innerHeight-325;
+  m.style.left=mx+'px';m.style.top=my+'px';
+}
+function closeCtx(){ document.getElementById('ctx').classList.remove('on'); ctxId=null; }
+document.addEventListener('click',ev=>{if(!ev.target.closest('#ctx'))closeCtx();});
+
+function ctxEdit(){ closeCtx(); if(ctxId)openEdit(ctxId); }
+function ctxDupe(){ closeCtx(); if(!ctxId)return; pushU(); const o=nById(ctxId); if(!o)return; const id=uid(); nodes.push({...o,id,x:o.x+40,y:o.y+40}); sel.clear();sel.add(id);render(); }
+function ctxDel(){ closeCtx(); pushU(); if(ctxId){nodes=nodes.filter(n=>n.id!==ctxId);edges=edges.filter(e=>e.from!==ctxId&&e.to!==ctxId);sel.delete(ctxId);} if(selE.size){const ids=new Set(selE);edges=edges.filter(e=>!ids.has(e.id));selE.clear();} ctxId=null; render(); }
+function ctxColor(c){ pushU(); if(ctxId)sel.forEach(id=>{const n=nById(id);if(n)n.color=c;}); closeCtx();render(); }
+function ctxDashed(){ if(!selE.size)return; closeCtx(); pushU(); selE.forEach(eid=>{const e=eById(eid);if(e)e.dashed=!e.dashed;}); rEdges(); }
+
+// ════════════════════ EDIT POPUP ════════════════════
+function openEdit(id){
+  editId=id; const n=nById(id); if(!n)return;
+  document.getElementById('ep-name').value=n.name||'';
+  document.getElementById('ep-sub').value=n.sub||'';
+  document.getElementById('ep-body').value=n.body||'';
+  const mSec=document.getElementById('ep-members-section');
+  mSec.style.display=n.type==='team'?'block':'none';
+  const p=document.getElementById('epop'); p.classList.add('on');
+  const el=stage.querySelector(`.node[data-id="${id}"]`);
+  if(el){
+    const r=el.getBoundingClientRect();
+    let px=r.right*sc+tx+10, py=r.top;
+    if(px+370>window.innerWidth)px=r.left-375;
+    if(py+340>window.innerHeight)py=window.innerHeight-345;
+    p.style.left=Math.max(4,px)+'px'; p.style.top=Math.max(54,py)+'px'; p.style.transform='';
+  } else { p.style.left='50%';p.style.top='50%';p.style.transform='translate(-50%,-50%)'; }
+  setTimeout(()=>document.getElementById('ep-name').select(),40);
+}
+function closeEdit(){ document.getElementById('epop').classList.remove('on'); editId=null; }
+function saveEdit(){
+  if(!editId)return; pushU();
+  const n=nById(editId);
+  if(n){n.name=document.getElementById('ep-name').value;n.sub=document.getElementById('ep-sub').value;n.body=document.getElementById('ep-body').value;}
+  closeEdit(); render();
+}
+document.getElementById('ep-name').addEventListener('keydown',ev=>{if(ev.key==='Enter')saveEdit();});
+document.getElementById('ep-sub').addEventListener('keydown',ev=>{if(ev.key==='Enter')saveEdit();});
+document.getElementById('epop').addEventListener('keydown',ev=>{if(ev.key==='Escape')closeEdit();});
+
+// ════════════════════ FIT / ZOOM ════════════════════
+function zoom(f){ const r=wrap.getBoundingClientRect(),cx=r.width/2,cy=r.height/2; tx=cx-(cx-tx)*f; ty=cy-(cy-ty)*f; sc=Math.max(0.07,Math.min(3.5,sc*f)); applyT(); rEdges(); }
+function fitAll(){
+  if(!nodes.length)return;
+  const pad=80;
+  // Use rough widths: person=240, team=600
+  const minX=Math.min(...nodes.map(n=>n.x));
+  const minY=Math.min(...nodes.map(n=>n.y));
+  const maxX=Math.max(...nodes.map(n=>n.x+(n.type==='team'?600:240)));
+  const maxY=Math.max(...nodes.map(n=>n.y+200));
+  const r=wrap.getBoundingClientRect();
+  sc=Math.min((r.width-pad*2)/(maxX-minX),(r.height-pad*2)/(maxY-minY),1.2);
+  tx=(r.width-(maxX-minX)*sc)/2-minX*sc;
+  ty=(r.height-(maxY-minY)*sc)/2-minY*sc;
+  applyT(); rEdges();
+}
+
+// ════════════════════ SAVE / LOAD SLOTS ════════════════════
+const STORE_KEY='oce_saves_v1';
+function getSlots(){ try{return JSON.parse(localStorage.getItem(STORE_KEY)||'{}');}catch(e){return{};} }
+function putSlots(s){ try{localStorage.setItem(STORE_KEY,JSON.stringify(s));}catch(e){} }
+function quickSave(){ const name='autosave'; doSave(name); setHelp(`Saved as "${name}" · Ctrl+S to save`); }
+
+function doSave(name){
+  if(!name.trim())return;
+  const slots=getSlots();
+  slots[name.trim()]={data:snap(), date:new Date().toLocaleString()};
+  putSlots(slots);
+  refreshSlotList();
+}
+
+function saveSlot(){
+  const name=document.getElementById('savename').value.trim();
+  if(!name){document.getElementById('savename').focus();return;}
+  doSave(name);
+  document.getElementById('savename').value='';
+}
+
+function loadSlot(name){
+  const slots=getSlots();
+  if(!slots[name])return;
+  try{ const d=JSON.parse(slots[name].data); pushU(); load(d); fitAll(); closeSaveModal(); }
+  catch(e){alert('Could not load this slot.');}
+}
+
+function deleteSlot(name){
+  const slots=getSlots(); delete slots[name]; putSlots(slots); refreshSlotList();
+}
+
+function refreshSlotList(){
+  const slots=getSlots();
+  const list=document.getElementById('savelist');
+  const names=Object.keys(slots).sort();
+  if(!names.length){ list.innerHTML='<div class="empty-slots">No saves yet — enter a name above and click Save current.</div>'; return; }
+  list.innerHTML='';
+  names.forEach(name=>{
+    const row=document.createElement('div'); row.className='slotrow';
+    row.innerHTML=`<span class="slotname">${esc(name)}</span><span class="slotdate">${esc(slots[name].date||'')}</span>
+<button class="slotico" onclick="loadSlot(${JSON.stringify(name)})">Load</button>
+<button class="slotico red" onclick="deleteSlot(${JSON.stringify(name)})">✕</button>`;
+    list.appendChild(row);
+  });
+}
+
+function openSaveModal(){ refreshSlotList(); document.getElementById('savemodal').classList.add('on'); setTimeout(()=>document.getElementById('savename').focus(),60); }
+function closeSaveModal(){ document.getElementById('savemodal').classList.remove('on'); }
+document.getElementById('savemodal').addEventListener('click',ev=>{ if(ev.target===document.getElementById('savemodal'))closeSaveModal(); });
+document.getElementById('savename').addEventListener('keydown',ev=>{if(ev.key==='Enter')saveSlot();});
+
+// ════════════════════ EXPORT / IMPORT JSON ════════════════════
+function exportJSON(){
+  const a=document.createElement('a');
+  a.href='data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify({nodes,edges},null,2));
+  a.download='orgchart.json'; a.click();
+}
+function importJSON(ev){
+  const f=ev.target.files[0]; if(!f)return;
+  const r=new FileReader();
+  r.onload=e=>{
+    try{ const d=JSON.parse(e.target.result); if(d.nodes&&d.edges){ pushU(); load(d); fitAll(); } }
+    catch(e){ alert('Invalid JSON file.'); }
+  };
+  r.readAsText(f); ev.target.value='';
+}
+
+// ════════════════════ THEME ════════════════════
+function toggleTheme(){
+  const html=document.documentElement, btn=document.getElementById('thbtn');
+  if(html.classList.contains('light')){html.classList.remove('light');btn.textContent='🌙 Dark';}
+  else{html.classList.add('light');btn.textContent='☀️ Light';}
+  rEdges();
+}
+
+// ════════════════════ INIT ════════════════════
+// Load autosave if present, else load default template
+try{
+  const slots=getSlots();
+  if(slots['autosave']){ const d=JSON.parse(slots['autosave'].data); nodes=d.nodes; edges=d.edges; }
+  else{ nodes=DEFAULT.nodes.map(n=>({...n})); edges=DEFAULT.edges.map(e=>({...e})); }
+}catch(e){ nodes=DEFAULT.nodes.map(n=>({...n})); edges=DEFAULT.edges.map(e=>({...e})); }
+
+render();
+setTimeout(fitAll, 140);
+</script>
+</body>
+</html>
